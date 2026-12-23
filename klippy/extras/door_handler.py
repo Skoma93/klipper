@@ -18,6 +18,8 @@ class DoorHandler:
         self.off_margin = config.getfloat(
             'off_margin', .2, above=0., below=self.max_on_time)
         self.host_on_time = self.max_on_time - self.off_margin
+        self.open_pulse_time = config.getfloat(
+            'open_pulse_time', 0., minval=0., maxval=self.host_on_time)
         self.work_window = config.getfloat('work_window', 60., above=0.)
         self.max_work_time = config.getfloat(
             'max_work_time', 6., above=0., maxval=self.work_window)
@@ -29,6 +31,7 @@ class DoorHandler:
         self.work_history = []
         self.timed_out = False
         self.open_timer = None
+        self.open_pulse_active = False
 
         ppins = self.printer.lookup_object('pins')
         self.solenoid = ppins.setup_pin(
@@ -73,6 +76,7 @@ class DoorHandler:
             self.work_history.append((self.solenoid_start, eventtime))
             self.solenoid_start = None
             self.solenoid_active = False
+            self.open_pulse_active = False
 
     def _cancel_timer(self):
         if self.open_timer is not None:
@@ -83,7 +87,9 @@ class DoorHandler:
         return (self.sensor_state is not None
                 and self.sensor_state == self.open_state)
 
-    def _thermal_status(self, eventtime):
+    def _thermal_status(self, eventtime, reserve_time=None):
+        if reserve_time is None:
+            reserve_time = self.host_on_time
         cutoff = eventtime - self.work_window
         self.work_history = [(start, end) for start, end in self.work_history
                              if end > cutoff]
@@ -92,8 +98,8 @@ class DoorHandler:
             intervals.append((self.solenoid_start, eventtime))
         used = sum(end - max(start, cutoff) for start, end in intervals)
         cooldown = 0.
-        if used + self.host_on_time > self.max_work_time:
-            excess = used + self.host_on_time - self.max_work_time
+        if used + reserve_time > self.max_work_time:
+            excess = used + reserve_time - self.max_work_time
             for start, end in intervals:
                 duration = end - max(start, cutoff)
                 if duration >= excess:
@@ -104,7 +110,8 @@ class DoorHandler:
 
     def _sensor_event(self, eventtime, state):
         self.sensor_state = int(bool(state))
-        if self.solenoid_active and self._is_open():
+        if (self.solenoid_active and self._is_open()
+                and not self.open_pulse_active):
             self._cancel_timer()
             self._set_solenoid(eventtime, False)
             logging.info("Door opened; solenoid disabled")
@@ -125,6 +132,7 @@ class DoorHandler:
         self._cancel_timer()
         self.solenoid_active = False
         self.solenoid_start = None
+        self.open_pulse_active = False
 
     def get_status(self, eventtime):
         used, cooldown = self._thermal_status(eventtime)
@@ -143,28 +151,43 @@ class DoorHandler:
                 'work_window': self.work_window,
                 'cooldown_remaining': cooldown}
 
-    cmd_OPEN_DOOR_help = "Pulse the door solenoid until open or timeout"
+    cmd_OPEN_DOOR_help = "Pulse the door solenoid to open or release the door"
     def cmd_OPEN_DOOR(self, gcmd):
         if self.sensor_state is None:
             raise gcmd.error("Door sensor state is not available")
-        if self._is_open():
+        already_open = self._is_open()
+        pulse_time = (self.open_pulse_time if already_open
+                      else self.host_on_time)
+        if already_open and not pulse_time:
             gcmd.respond_info("Door is already open")
             return
         if self.solenoid_active:
             raise gcmd.error("Door opening is already in progress")
         eventtime = self.reactor.monotonic()
-        used, cooldown = self._thermal_status(eventtime)
+        used, cooldown = self._thermal_status(eventtime, pulse_time)
         if cooldown:
             raise gcmd.error(
                 "Door solenoid cooling down; retry in %.1f seconds"
                 % (cooldown,))
         self.timed_out = False
-        self._set_solenoid(eventtime, True)
+        self.open_pulse_active = already_open
+        try:
+            self._set_solenoid(eventtime, True)
+        except Exception:
+            self.open_pulse_active = False
+            raise
         self.open_timer = self.reactor.register_timer(
-            self._timeout_event, eventtime + self.host_on_time)
-        gcmd.respond_info(
-            "Door solenoid enabled for %.3f seconds (%.3f second MCU limit)"
-            % (self.host_on_time, self.max_on_time))
+            self._timeout_event, eventtime + pulse_time)
+        if already_open:
+            gcmd.respond_info(
+                "Door is already open; solenoid enabled for %.3f seconds "
+                "(%.3f second MCU limit)"
+                % (pulse_time, self.max_on_time))
+        else:
+            gcmd.respond_info(
+                "Door solenoid enabled for %.3f seconds "
+                "(%.3f second MCU limit)"
+                % (pulse_time, self.max_on_time))
 
     cmd_QUERY_DOOR_help = "Report door sensor and solenoid state"
     def cmd_QUERY_DOOR(self, gcmd):

@@ -359,6 +359,24 @@ Also provided is the following extended G-Code command:
   setting the supplied `MSG` as the current display message.  If
   `MSG` is omitted the display will be cleared.
 
+### [door_handler]
+
+The following commands are available when the
+[door_handler config section](Config_Reference.md#door_handler) is enabled.
+
+#### OPEN_DOOR
+
+`OPEN_DOOR`: Energize the door solenoid until the sensor reports open or the
+configured host timeout expires. If the sensor already reports open and
+`open_pulse_time` is nonzero, energize it for that fixed release pulse. Every
+pulse is subject to the configured rolling thermal-work limit and the
+independent MCU `max_on_time` cutoff.
+
+#### QUERY_DOOR
+
+`QUERY_DOOR`: Report the door sensor state, solenoid state, timeout state,
+rolling work usage, and remaining cooldown.
+
 ### [dual_carriage]
 
 The following command is available when the

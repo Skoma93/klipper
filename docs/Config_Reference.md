@@ -3855,6 +3855,42 @@ pin:
 #   delay, the entire button press is ignored. Default is 0.
 ```
 
+### [door_handler]
+
+Bounded solenoid control for a door with a digital position sensor. The
+handler registers the `OPEN_DOOR` and `QUERY_DOOR` commands.
+
+```
+[door_handler]
+sensor_pin:
+#   Digital input pin for the door position sensor. This parameter must be
+#   provided.
+solenoid_pin:
+#   Digital output pin controlling the opening solenoid. This parameter must
+#   be provided.
+#open_state: 1
+#   Sensor value that identifies an open door. The default is 1.
+#initial_state:
+#   State assumed until the first sensor callback. The default is the opposite
+#   of open_state.
+#max_on_time: 2.0
+#   Absolute MCU-side solenoid limit in seconds. The valid maximum is 2.0.
+#off_margin: 0.2
+#   Time reserved between the normal host cutoff and max_on_time. The default
+#   is 0.2 seconds.
+#open_pulse_time: 0.0
+#   Fixed solenoid pulse in seconds when OPEN_DOOR is requested while the
+#   sensor already reports open. Zero preserves the default no-op behavior.
+#   This value may not exceed max_on_time minus off_margin.
+#max_work_time: 6.0
+#   Maximum accumulated solenoid-on time allowed in each rolling work_window.
+#   This value must be at least max_on_time. The default is 6.0 seconds.
+#work_window: 60.0
+#   Rolling thermal-accounting window in seconds. The default is 60.0.
+#debounce_delay: 0.0
+#   Sensor debounce interval in seconds. The default is 0.
+```
+
 ### [output_pin]
 
 Run-time configurable output pins (one may define any number of
